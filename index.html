@@ -1,0 +1,75 @@
+<!doctype html><html lang="sw"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><title>Shamba</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:18px/1.4 system-ui,sans-serif;background:#fff;color:#1c1f1d}
+header,main{max-width:520px;margin:auto;padding:14px 16px}header{display:flex;gap:8px;align-items:center;border-bottom:1px solid #d5d8d6}
+header b{flex:1}h2{font-size:21px;margin:8px 0 14px}
+button,input,select{font:inherit;width:100%;min-height:52px;padding:10px 12px;border:1px solid #777d79;border-radius:6px;background:#fff;color:inherit}
+header button{width:auto;min-height:40px;font-size:15px}label{display:block;margin:0 0 14px}
+.big{display:block;text-align:left;margin-bottom:10px;min-height:64px}.main{background:#1c1f1d;color:#fff;border-color:#1c1f1d}
+.row{border-bottom:1px solid #d5d8d6;padding:10px 0}small{color:#555b57}
+:focus-visible{outline:3px solid #1c1f1d;outline-offset:2px}
+</style></head><body>
+<header><b id="status"></b><button id="lang"></button><button id="home"></button></header><main id="m"></main>
+<script>
+const API='https://script.google.com/macros/s/AKfycbyv_myJ3yvP77AurUhl__YfHDuRAE9oNAzee0iR49yA32R59_rjqnVm9mpBzzreB3SCJQ/exec'; // <-- paste your Apps Script web app URL here
+const S={sw:{home:'Mwanzo',animal:'Sajili mnyama',list:'Wanyama',health:'Hali ya afya',vaccine:'Chanjo',service:'Kupandishwa',birth:'Kuzaa',weight:'Uzito',production:'Mazao (maziwa, mayai, mavuno)',feed:'Chakula',settings:'Mipangilio',
+tag:'Namba ya hereni',name:'Jina',species:'Aina',sex:'Jinsia',f:'Jike',m:'Dume',dob:'Tarehe ya kuzaliwa',dam:'Mama',sire:'Baba (dume au namba ya mbegu)',who:'Mnyama au kundi',date:'Tarehe',note:'Maelezo',cond:'Hali',ok:'Mzima',sick:'Mgonjwa',hurt:'Ameumia',noeat:'Hali chakula',treated:'Ametibiwa',dead:'Amekufa',
+vname:'Jina la chanjo',next:'Chanjo ijayo',method:'Njia',ai:'Mbegu (AI)',bull:'Dume',born:'Waliozaliwa hai',kg:'Kilo',qty:'Kiasi',unit:'Kipimo',litres:'Lita',eggs:'Mayai',ftype:'Aina ya chakula',group:'Kundi',
+cattle:"Ng'ombe",goat:'Mbuzi',sheep:'Kondoo',pig:'Nguruwe',poultry:'Kuku',crops:'Mazao ya shamba',all:'wote',save:'Hifadhi',saved:'Imehifadhiwa',choose:'Chagua',dup:'Namba hii imeshatumika',none:'Hakuna bado',due:'Zinazokuja',expected:'Anatarajiwa kuzaa',wait:'zinasubiri',sent:'Zimetumwa',offline:'Bila mtandao',worker:'Jina lako',code:'Namba ya siri ya shamba',send:'Tuma sasa',bad:'Imeshindwa kutuma. Angalia namba ya siri.',search:'Tafuta'},
+en:{home:'Home',animal:'Register animal',list:'Animals',health:'Health condition',vaccine:'Vaccination',service:'Service / insemination',birth:'Birth',weight:'Weight',production:'Production (milk, eggs, harvest)',feed:'Feed used',settings:'Settings',
+tag:'Tag number',name:'Name',species:'Type',sex:'Sex',f:'Female',m:'Male',dob:'Date of birth',dam:'Mother',sire:'Father (bull or semen code)',who:'Animal or group',date:'Date',note:'Notes',cond:'Condition',ok:'Healthy',sick:'Sick',hurt:'Injured',noeat:'Not eating',treated:'Treated',dead:'Died',
+vname:'Vaccine name',next:'Next vaccination',method:'Method',ai:'Insemination (AI)',bull:'Bull / male',born:'Born alive',kg:'Kilograms',qty:'Amount',unit:'Unit',litres:'Litres',eggs:'Eggs',ftype:'Feed type',group:'Group',
+cattle:'Cattle',goat:'Goats',sheep:'Sheep',pig:'Pigs',poultry:'Poultry',crops:'Crops',all:'all',save:'Save',saved:'Saved',choose:'Choose',dup:'This tag is already used',none:'Nothing yet',due:'Coming up',expected:'Expected to give birth',wait:'waiting',sent:'All sent',offline:'Offline',worker:'Your name',code:'Farm code',send:'Send now',bad:'Could not send. Check the farm code.',search:'Search'}};
+const get=(k,d)=>{try{return JSON.parse(localStorage[k])}catch(e){return d}},put=(k,v)=>localStorage[k]=JSON.stringify(v);
+let lang=get('lang','sw'),db=get('db',{animals:[],records:[]}),Q=get('queue',[]),cfg=get('cfg',{}),busy=false,failed=false;
+const t=k=>S[lang][k]||k,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),today=()=>iso(new Date());
+const all=n=>{const k=n.toLowerCase(),ids=new Set(db[k].map(x=>x.id));return db[k].concat(Q.filter(q=>q.sheet===n&&!ids.has(q.data.id)).map(q=>q.data))};
+const SP=['cattle','goat','sheep','pig','poultry'],GEST={cattle:283,goat:150,sheep:147,pig:114};
+const opts=a=>a.map(v=>[v,t(v)]);
+const animals=f=>all('Animals').filter(f||(()=>1)).map(a=>['a:'+a.tag,a.tag+' '+(a.name||'')]);
+const groups=a=>a.map(g=>['g:'+g,t(g)+' ('+t('all')+')']);
+// [key, type, options, optional, label]
+const FORMS={
+animal:()=>[['tag','text'],['name','text',0,1],['species','select',opts(SP)],['sex','select',opts(['f','m'])],['dob','date',0,1],['dam','select',animals(a=>a.sex==='f'),1],['sire','text',0,1]],
+health:()=>[['who','select',animals().concat(groups(SP))],['cond','select',opts(['ok','sick','hurt','noeat','treated','dead'])],['note','text',0,1]],
+vaccine:()=>[['who','select',animals().concat(groups(SP))],['note','text',0,0,'vname'],['next','date',0,1]],
+service:()=>[['who','select',animals(a=>a.sex==='f')],['method','select',opts(['ai','bull'])],['note','text',0,1,'sire']],
+birth:()=>[['who','select',animals(a=>a.sex==='f')],['value','number',0,0,'born'],['note','text',0,1]],
+weight:()=>[['who','select',animals()],['value','number',0,0,'kg']],
+production:()=>[['who','select',animals().concat(groups(SP.concat('crops')))],['value','number',0,0,'qty'],['unit','select',opts(['litres','eggs','kg'])],['note','text',0,1]],
+feed:()=>[['who','select',groups(SP),0,'group'],['note','text',0,0,'ftype'],['value','number',0,0,'kg']]};
+const $=id=>document.getElementById(id),btn=(k,cls='')=>`<button class="big ${cls}" data-go="${k}">${t(k)}</button>`;
+let page='home';
+function status(){$('status').textContent=failed?t('bad'):!navigator.onLine?t('offline')+' ('+Q.length+')':Q.length?Q.length+' '+t('wait'):t('sent')}
+function due(){const r=all('Records'),from=iso(new Date(Date.now()-14*864e5)),to=iso(new Date(Date.now()+30*864e5));
+return r.filter(x=>x.next&&x.next>=from&&x.next<=to&&!r.some(y=>y!==x&&y.tag===x.tag&&y.group===x.group&&y.date>=x.date&&(x.type==='service'?['birth','service'].includes(y.type):y.type===x.type&&y.detail===x.detail&&y.id!==x.id&&y.next>x.next))).sort((a,b)=>a.next.localeCompare(b.next))}
+function go(p,pre={}){page=p;$('lang').textContent=lang==='sw'?'English':'Kiswahili';$('home').textContent=t('home');document.documentElement.lang=lang;status();
+let h='';
+if(p==='home')h=btn('animal','main')+Object.keys(FORMS).slice(1).map(k=>btn(k)).join('')+btn('list')+btn('settings')+(due().length?`<h2>${t('due')}</h2>`+due().map(x=>`<div class="row">${esc(x.next)}: ${esc(x.tag||t(x.group))}<br><small>${x.type==='service'?t('expected'):t('vaccine')+' '+esc(x.detail)}</small></div>`).join(''):'');
+else if(p==='list')h=`<h2>${t('list')}</h2><input id="find" placeholder="${t('search')}">`+(all('Animals').map(a=>`<div class="row an"><b>${esc(a.tag)} ${esc(a.name)}</b><br><small>${t(a.species)}, ${t(a.sex)}. ${t('dob')}: ${esc(a.dob)||'-'}<br>${t('dam')}: ${esc(a.dam)||'-'}. ${t('sire')}: ${esc(a.sire)||'-'}</small>`+all('Records').filter(r=>r.tag===a.tag).slice(-5).reverse().map(r=>`<br><small>${esc(r.date)} ${t(r.type)} ${esc(t(r.detail))} ${esc(r.value)}</small>`).join('')+'</div>').join('')||`<p>${t('none')}</p>`);
+else if(p==='settings')h=`<h2>${t('settings')}</h2><form id="c"><label>${t('worker')}<input name="by" required value="${esc(cfg.by)}"></label><label>${t('code')}<input name="key" required value="${esc(cfg.key)}"></label><button class="main">${t('save')}</button></form><p><button data-go="sync">${t('send')}</button></p>`;
+else h=`<h2>${t(p)}</h2><form id="f">`+(p==='animal'?'':`<label>${t('date')}<input type="date" name="date" required max="${today()}" value="${today()}"></label>`)+FORMS[p]().map(([k,ty,o,opt,l])=>`<label>${t(l||k)}`+(ty==='select'?`<select name="${k}" ${opt?'':'required'}><option value="">${t('choose')}</option>${o.map(([v,n])=>`<option value="${esc(v)}" ${pre[k]===v?'selected':''}>${esc(n)}</option>`).join('')}</select>`:`<input name="${k}" type="${ty}" ${ty==='number'?'min="0" step="any" inputmode="decimal"':''} ${k==='dob'?'max="'+today()+'"':''} ${opt?'':'required'}>`)+'</label>').join('')+`<button class="main">${t('save')}</button></form>`;
+$('m').innerHTML=h;scrollTo(0,0)}
+function save(v){let data,sheet='Records';
+if(page==='animal'){sheet='Animals';v.tag=v.tag.trim().toUpperCase();if(all('Animals').some(a=>a.tag===v.tag))return alert(t('dup'));data={...v,dam:v.dam.slice(2)}}
+else{const [k,x]=[v.who[0],v.who.slice(2)],a=k==='a'&&all('Animals').find(a=>a.tag===x);
+data={date:v.date,type:page,tag:a?x:'',group:a?a.species:x,value:v.value?Number(v.value):'',detail:[v.cond,v.method,v.unit,v.note].filter(Boolean).join(' '),next:v.next||''};
+if(page==='service'&&GEST[data.group]){const d=new Date(v.date+'T12:00');d.setDate(d.getDate()+GEST[data.group]);data.next=iso(d)}}
+Q.push({sheet,data:{id:uid(),...data,by:cfg.by||''}});put('queue',Q);alert(t('saved'));
+page==='birth'?go('animal',{dam:v.who,species:data.group}):go('home');sync()}
+async function sync(){if(busy||!API||!cfg.key||!navigator.onLine)return status();busy=true;
+try{const r=await(await fetch(API,{method:'POST',body:JSON.stringify({key:cfg.key,items:Q})})).json();failed=!r.ok;
+if(r.ok){const done=new Set(r.ids);Q=Q.filter(q=>!done.has(q.data.id));db={animals:r.animals,records:r.records};put('db',db);put('queue',Q);if(page==='home')go('home')}}catch(e){}
+busy=false;status()}
+document.addEventListener('click',e=>{const p=e.target.dataset.go;if(p)p==='sync'?sync():go(p)});
+document.addEventListener('submit',e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));if(e.target.id==='c'){cfg=v;put('cfg',v);failed=false;go('home');sync()}else save(v)});
+document.addEventListener('input',e=>{if(e.target.id==='find')for(const d of document.querySelectorAll('.an'))d.hidden=!d.textContent.toLowerCase().includes(e.target.value.toLowerCase())});
+$('lang').onclick=()=>{lang=lang==='sw'?'en':'sw';put('lang',lang);go(page)};$('home').onclick=()=>go('home');
+addEventListener('online',sync);addEventListener('offline',status);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+go(cfg.key?'home':'settings');sync();
+</script></body></html>
